@@ -18,10 +18,11 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (3, include_str!("../migrations/0003_input_hash_version.sql")),
     (4, include_str!("../migrations/0004_discovered_links.sql")),
     (5, include_str!("../migrations/0005_items.sql")),
+    (6, include_str!("../migrations/0006_publications.sql")),
 ];
 
 /// The schema version this binary expects.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 /// A catalog connection.
 pub struct Catalog {

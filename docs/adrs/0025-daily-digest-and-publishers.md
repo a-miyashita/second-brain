@@ -1,6 +1,6 @@
 # ADR-0025: Daily TODO digest and pluggable publishers
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 
 ## Context

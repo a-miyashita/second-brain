@@ -318,7 +318,7 @@ pub fn query_items(
     })
 }
 
-fn attach_candidates(
+pub(crate) fn attach_candidates(
     cat: &Catalog,
     views: &mut [ItemView],
     settings: &ItemSettings,
