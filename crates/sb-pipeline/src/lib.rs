@@ -2,6 +2,7 @@
 //! fetch → store raw → normalize → upsert → summarize → index.
 
 pub mod budget;
+pub mod digest;
 pub mod error;
 pub mod folders;
 pub mod hash_upgrade;

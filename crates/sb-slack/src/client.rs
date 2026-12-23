@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use second_brain_kernel::Secret;
+use second_brain_kernel::digest::PublishError;
 use second_brain_kernel::source::SourceError;
 use serde_json::Value;
 
@@ -10,6 +11,8 @@ use serde_json::Value;
 pub const SLACK_API: &str = "https://slack.com/api";
 
 const MAX_ATTEMPTS: u32 = 5;
+/// Attempts of a write that certainly had no effect.
+const MAX_POST_ATTEMPTS: u32 = 3;
 
 /// Result of `auth.test`.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,9 +75,17 @@ fn is_auth_error(code: &str) -> bool {
 
 impl SlackClient {
     pub fn new(token: Secret, base: Option<String>) -> Result<Self, SourceError> {
+        Self::with_timeout(token, base, Duration::from_secs(60))
+    }
+
+    pub(crate) fn with_timeout(
+        token: Secret,
+        base: Option<String>,
+        timeout: Duration,
+    ) -> Result<Self, SourceError> {
         let http = reqwest::Client::builder()
             .user_agent(concat!("second-brain/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(60))
+            .timeout(timeout)
             .build()
             .map_err(|e| SourceError::Network(e.to_string()))?;
         Ok(SlackClient {
@@ -160,6 +171,84 @@ impl SlackClient {
                 return Err(SourceError::Auth(format!("Slack {method}: {code}")));
             }
             return Err(SourceError::Api(format!("Slack {method}: {code}")));
+        }
+    }
+
+    /// Call a write method with a JSON body. Unlike [`Self::call`], it repeats a
+    /// request only when Slack certainly did not act on it: no connection, or a
+    /// rate limit. Everything unclear is [`PublishError::Unknown`].
+    pub async fn post(&self, method: &str, body: &Value) -> Result<Value, PublishError> {
+        let url = format!("{}/{method}", self.base);
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            let resp = match self
+                .http
+                .post(&url)
+                .bearer_auth(self.token.expose())
+                .json(body)
+                .send()
+                .await
+            {
+                Ok(r) => r,
+                Err(e) if e.is_connect() || e.is_builder() => {
+                    if attempt >= MAX_POST_ATTEMPTS {
+                        return Err(PublishError::NotSent(format!("{method}: {e}")));
+                    }
+                    tokio::time::sleep(Duration::from_secs(u64::from(attempt))).await;
+                    continue;
+                }
+                Err(e) => return Err(PublishError::Unknown(format!("{method}: {e}"))),
+            };
+            let status = resp.status();
+            let retry_after = resp
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(30);
+            let v: Option<Value> = if status.as_u16() == 429 {
+                None
+            } else if status.is_server_error() {
+                return Err(PublishError::Unknown(format!("{method}: HTTP {status}")));
+            } else {
+                Some(resp.json().await.map_err(|_| {
+                    PublishError::Unknown(format!("{method}: unreadable answer (HTTP {status})"))
+                })?)
+            };
+            let code = match &v {
+                Some(v) if v.get("ok").and_then(Value::as_bool) == Some(true) => {
+                    return Ok(v.clone());
+                }
+                Some(v) => v
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown_error")
+                    .to_string(),
+                None => "ratelimited".to_string(),
+            };
+            match code.as_str() {
+                "ratelimited" | "rate_limited" => {
+                    if attempt >= MAX_POST_ATTEMPTS {
+                        return Err(PublishError::NotSent(format!(
+                            "{method}: still rate limited after {attempt} attempts"
+                        )));
+                    }
+                    tokio::time::sleep(Duration::from_secs(retry_after.min(120))).await;
+                }
+                // Slack: "some aspect of the operation may have succeeded".
+                "internal_error"
+                | "fatal_error"
+                | "service_unavailable"
+                | "request_timeout"
+                | "unknown_error" => {
+                    return Err(PublishError::Unknown(format!("{method}: {code}")));
+                }
+                c if is_auth_error(c) => {
+                    return Err(PublishError::Auth(format!("{method}: {code}")));
+                }
+                _ => return Err(PublishError::Rejected(format!("{method}: {code}"))),
+            }
         }
     }
 

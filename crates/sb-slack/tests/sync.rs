@@ -775,3 +775,45 @@ async fn scan_links_lists_stored_links_and_ingest_waits_without_an_account() {
     );
     assert!(r.run_id.is_some());
 }
+
+#[tokio::test]
+async fn the_digest_dm_is_never_ingested() {
+    let state: Messages = Arc::new(Mutex::new(BTreeMap::from([(
+        "D1".to_string(),
+        vec![msg(&day_ts(1), "U2", &long(1))],
+    )])));
+    let (_d, home) = window_home(&state);
+    let slack = slack_mock(state.clone()).await;
+    {
+        // Every other rule would let the conversation in.
+        let cat = Catalog::open(&home).unwrap();
+        let id = AccountId::new("acme").unwrap();
+        let mut cfg = cat.account(&id).unwrap().unwrap().config;
+        cfg["include_dms"] = json!(true);
+        cfg["exclude_bot_dms"] = json!(false);
+        cfg["digest_dm_channel"] = json!("D1");
+        cat.update_account(&id, None, None, Some(&cfg)).unwrap();
+    }
+    let read_d1 = async || {
+        slack
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .any(|r| q(r, "channel").as_deref() == Some("D1"))
+    };
+    let p = pipeline(&home, &slack);
+    p.sync(&sync_opts(None, None)).await.unwrap();
+    assert!(!read_d1().await, "the digest DM was read");
+
+    // Without the key the same conversation is read.
+    {
+        let cat = p.catalog();
+        let id = AccountId::new("acme").unwrap();
+        let mut cfg = cat.account(&id).unwrap().unwrap().config;
+        cfg["digest_dm_channel"] = Value::Null;
+        cat.update_account(&id, None, None, Some(&cfg)).unwrap();
+    }
+    p.sync(&sync_opts(None, None)).await.unwrap();
+    assert!(read_d1().await);
+}

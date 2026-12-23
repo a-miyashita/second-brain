@@ -77,6 +77,10 @@ pub struct SlackConfig {
     /// Globs on the host of those links; empty = any host.
     #[serde(default)]
     pub ingest_link_hosts: Vec<String>,
+    /// The DM where the bot posts digests (ADR-0025). Never ingested, whatever the
+    /// other settings say: its text would come back as new items.
+    #[serde(default)]
+    pub digest_dm_channel: Option<String>,
 }
 
 fn d45() -> i64 {
@@ -277,9 +281,16 @@ impl SlackSource {
         Ok(Self::conv_meta(&info))
     }
 
+    fn is_digest_dm(&self, channel: &str) -> bool {
+        self.config.digest_dm_channel.as_deref() == Some(channel)
+    }
+
     fn classify(&self, c: &Value, dir: &Directory) -> Option<Class> {
         let meta = Self::conv_meta(c);
         let id = c.get("id").and_then(Value::as_str).unwrap_or("");
+        if self.is_digest_dm(id) {
+            return None;
+        }
         let name = c.get("name").and_then(Value::as_str).unwrap_or("");
         let kind = meta["channel_kind"].as_str().unwrap_or("channel");
         let listed = |list: &[String]| {
@@ -836,7 +847,7 @@ impl SlackSource {
                 let Some(ch) = m.pointer("/channel/id").and_then(Value::as_str) else {
                     continue;
                 };
-                if excluded.contains(ch) {
+                if excluded.contains(ch) || self.is_digest_dm(ch) {
                     continue;
                 }
                 let ts = m.get("ts").and_then(Value::as_str).unwrap_or("");
@@ -1139,6 +1150,16 @@ impl Source for SlackSource {
         host: &dyn SyncHost,
         req: &FetchRequest,
     ) -> Result<FetchOutcome, SourceError> {
+        if req
+            .source_id
+            .split(':')
+            .next()
+            .is_some_and(|c| self.is_digest_dm(c))
+        {
+            return Ok(FetchOutcome::NotFound(
+                "the digest DM is not ingested".into(),
+            ));
+        }
         match req.source_kind {
             SourceKind::SlackThread => self.fetch_thread(host, req).await,
             SourceKind::SlackDay => self.fetch_day(host, req).await,
