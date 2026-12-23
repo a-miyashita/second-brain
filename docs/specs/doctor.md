@@ -27,6 +27,9 @@ Related ADRs: 0003, 0009, 0011, 0017, 0022, 0024.
 | `llm.budget` | Reports the spend of this week and month against `summary.budget.*`; warns when either cap is reached; is an error while the issue `llm.unpriced` is open (a paid profile has no known price while a cap is enabled) | warning (cap reached) / error (`llm.unpriced`) | — (raise the cap with `sb config set`, or set `llm.prices`) |
 | `llm.online` (`--online`) | A 1-token test call per used profile. For `local_llm`: server reachability, `start_command` availability, and warm-up latency (includes model load if not loaded) | warning | — |
 | `schedule.registered` | Scheduled jobs exist and point to this binary and home | warning | re-register |
+| `digest.config` | A digest destination is turned on: it has its account, bot token, DM and `source_accounts`, and the account is still the same user. Warning when the job is registered without a destination | error | — (`sb digest setup slack-dm`) |
+| `digest.recent` | The digest job is registered for two days or more: a digest of the last two days was sent | warning | — (`sb digest status`) |
+| `digest.online` (`--online`) | `auth.test` with the bot token succeeds; workspace and scopes match. Sends nothing | error | — |
 | `runs.recent` | The last scheduled `sync` finished within 36 h and was not `failed`. An `interrupted` or `stopped_by_limit` run is reported with the remaining work | warning / error (failed) | — |
 | `summaries.backlog` | Count of `pending`/`failed` summaries, and entries at the attempt limit | warning if failed > 0 | — |
 | `folders.access` (`--online`) | Every configured folder resolves and can be listed (the root only). Opens `folder.unavailable` otherwise | error | — |

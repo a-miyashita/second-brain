@@ -21,6 +21,7 @@ of workspace users per account, with a daily run of a few minutes.
 | `users_cache_days` | `7` | User directory cache lifetime |
 | `ingest_links` | global `links.ingest_kinds` (`[]`) | Source kinds (`google.doc`, `microsoft.file`) whose links in this workspace's entries are ingested (link-ingest.md, ADR-0022). `[]` = none |
 | `ingest_link_hosts` | `[]` | Globs on the host of those links. Empty = no restriction |
+| `digest_dm_channel` | unset | Written by `sb digest setup`. This conversation is never read, before every other rule: the digest would come back as new items (ADR-0025) |
 
 ## What is ingested
 
@@ -225,4 +226,5 @@ Supported Google Drive and SharePoint/OneDrive file links in Slack entries are r
 the pipeline when the entry is committed and, for the kinds the user enabled with
 `ingest_links` or `links.ingest_kinds`, ingested by the link stage of `sb sync`.
 `sb scan-links` lists them, and with `--ingest` backfills them from entries that already
-exist. Specified in [link-ingest.md](link-ingest.md). Slack itself is only read.
+exist. Specified in [link-ingest.md](link-ingest.md). The Slack source only reads; the one thing that is written to Slack is the digest
+([digest.md](digest.md), ADR-0025).

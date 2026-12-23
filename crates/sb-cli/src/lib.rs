@@ -317,6 +317,7 @@ async fn run(ctx: &Ctx, cmd: Command) -> anyhow::Result<i32> {
         Command::List(a) => retrieval::list(ctx, a),
         Command::Recent(a) => items::recent(ctx, a),
         Command::Items(a) => items::items(ctx, a),
+        Command::Digest(c) => digest::run(ctx, c).await,
         Command::Stats => retrieval::stats(ctx),
         Command::Budget(a) => budget::run(ctx, a),
         Command::Review(a) => retrieval::review(ctx, a),

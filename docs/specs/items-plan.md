@@ -110,7 +110,7 @@ tree green: kernel and store first, then the model output, then the commands.
 Decision rule: S-I5 precision and the experience of step 4 above. Not part of the first
 release.
 
-1. **Migration `0006`:** `reconcile_queue(entry_id PK, reason, enqueued_at)` and
+1. **Migration (next free number; `0006` is `publications`, ADR-0025):** `reconcile_queue(entry_id PK, reason, enqueued_at)` and
    `llm_usage.purpose TEXT NOT NULL DEFAULT 'summary'`.
 2. `item_reconcile` prompt `item-reconcile/v1`, parsing and validation (items.md
    "Reconcile stage").

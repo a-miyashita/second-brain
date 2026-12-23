@@ -111,7 +111,7 @@ Application (client) ID and the tenant are needed, and neither is a secret.
 
 ### Prerequisite: Slack app
 
-The manifest is shipped in `assets/slack-app-manifest.yaml`. It requests only user
+The manifest is shipped in `assets/slack-app-manifest.yaml`. For reading it requests only user
 scopes: `channels:*`, `groups:*`, `im:*`, `mpim:*` history/read, `users:read`,
 `users:read.email`, `search:read` and `files:read`.
 
@@ -120,6 +120,9 @@ scopes: `channels:*`, `groups:*`, `im:*`, `mpim:*` history/read, `users:read`,
   limited to 1 req/min.
 - Use the **User OAuth Token** (`xoxp-`), not a bot token. DMs and private channels
   can only be read with the user's own token.
+- The manifest also has a bot user with `chat:write` and `im:write`. It is used only to send
+  the digest to the user ([digest.md](digest.md), ADR-0025); its token is the separate secret
+  `slack.bot_token`, and reading never uses it.
 - One app per workspace. Each workspace becomes one second-brain account.
 
 ### `sb account add slack <id> [--token ...]`

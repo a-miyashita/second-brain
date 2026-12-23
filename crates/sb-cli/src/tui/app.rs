@@ -104,6 +104,7 @@ pub(crate) enum SchedField {
     Time,
     DeepDay,
     DeepTime,
+    DigestTime,
 }
 
 /// What a row does.
@@ -215,6 +216,8 @@ pub(crate) struct ScheduleDraft {
     pub time: String,
     pub deep_day: String,
     pub deep_time: String,
+    /// Empty = no digest job.
+    pub digest_time: String,
     pub systemd: bool,
 }
 
@@ -268,7 +271,12 @@ pub(crate) struct AccountEditor {
 }
 
 /// Keys of an account config shown but not edited here.
-const READ_ONLY_ACCOUNT_KEYS: &[&str] = &["scopes", "aliases"];
+const READ_ONLY_ACCOUNT_KEYS: &[&str] = &[
+    "scopes",
+    "aliases",
+    crate::commands::digest::DM_CHANNEL,
+    crate::commands::digest::DM_IDENTITY,
+];
 
 /// Settings that `sb` maintains itself.
 const READ_ONLY_SETTINGS: &[&str] = &["backup.last_at", "skills.installed", "schedule.registered"];
@@ -568,6 +576,7 @@ impl App {
                 time: "19:30".into(),
                 deep_day: "mon".into(),
                 deep_time: "18:30".into(),
+                digest_time: String::new(),
                 systemd: false,
             },
             modals: Vec::new(),
@@ -581,6 +590,7 @@ impl App {
                 time: str_of(reg, "time", "19:30"),
                 deep_day: str_of(reg, "deep_day", "mon"),
                 deep_time: str_of(reg, "deep_time", "18:30"),
+                digest_time: str_of(reg, "digest_time", ""),
                 systemd: str_of(reg, "mechanism", "") == "systemd",
             };
         }
@@ -867,6 +877,18 @@ impl App {
                         Tone::Normal,
                         Some(Act::EditSchedule(SchedField::DeepTime)),
                     ),
+                    Row::new(
+                        format!(
+                            "Daily digest time      {}",
+                            if s.digest_time.is_empty() {
+                                "off"
+                            } else {
+                                &s.digest_time
+                            }
+                        ),
+                        Tone::Normal,
+                        Some(Act::EditSchedule(SchedField::DigestTime)),
+                    ),
                 ];
                 if cfg!(target_os = "linux") {
                     rows.push(Row::new(
@@ -880,10 +902,14 @@ impl App {
                 }
                 let registered = match &d.schedule {
                     Some(r) => format!(
-                        "Registered: daily {} and {} {} ({})",
+                        "Registered: daily {} and {} {}{} ({})",
                         str_of(r, "time", "?"),
                         str_of(r, "deep_day", "?"),
                         str_of(r, "deep_time", "?"),
+                        match str_of(r, "digest_time", "").as_str() {
+                            "" => String::new(),
+                            t => format!(", digest {t}"),
+                        },
                         str_of(r, "mechanism", "?")
                     ),
                     None => "Not registered".into(),
@@ -1285,6 +1311,11 @@ impl App {
                     SchedField::DeepTime => {
                         ("Weekly deep sync time", &self.schedule.deep_time, "HH:MM")
                     }
+                    SchedField::DigestTime => (
+                        "Daily TODO digest time",
+                        &self.schedule.digest_time,
+                        "HH:MM, or empty for none. Turn on a destination first: sb digest setup slack-dm",
+                    ),
                 };
                 let form = Form::new(label, vec![Field::text("v", label, value).help(help)]);
                 self.form(form, Purpose::Schedule(f));
@@ -1297,9 +1328,11 @@ impl App {
                 }
                 let s = &self.schedule;
                 let args = SetupScheduleArgs {
-                    time: s.time.clone(),
-                    deep_day: s.deep_day.clone(),
-                    deep_time: s.deep_time.clone(),
+                    time: Some(s.time.clone()),
+                    deep_day: Some(s.deep_day.clone()),
+                    deep_time: Some(s.deep_time.clone()),
+                    digest_time: Some(s.digest_time.clone()).filter(|t| !t.is_empty()),
+                    no_digest: s.digest_time.is_empty(),
                     systemd: s.systemd,
                     remove: act == Act::RemoveSchedule,
                     dry_run: false,
@@ -1776,6 +1809,7 @@ impl App {
                 let ok = match f {
                     SchedField::Time | SchedField::DeepTime => TimeOfDay::parse(&v).is_some(),
                     SchedField::DeepDay => Weekday::parse(&v).is_some(),
+                    SchedField::DigestTime => v.is_empty() || TimeOfDay::parse(&v).is_some(),
                 };
                 if !ok {
                     return Err(crate::util::usage(match f {
@@ -1787,6 +1821,7 @@ impl App {
                     SchedField::Time => self.schedule.time = v,
                     SchedField::DeepDay => self.schedule.deep_day = v,
                     SchedField::DeepTime => self.schedule.deep_time = v,
+                    SchedField::DigestTime => self.schedule.digest_time = v,
                 }
                 "Changed. Register the scheduled jobs to apply it.".into()
             }

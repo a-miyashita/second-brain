@@ -74,6 +74,7 @@ pub fn schedule_spec_from_settings(
             hour: 18,
             minute: 30,
         }),
+        digest: TimeOfDay::parse(&s("digest_time", "")),
         path: schedule::job_path(&llm_executables(cat)?),
     };
     Ok((spec, mechanism))
@@ -328,13 +329,37 @@ fn registered_mechanism(cat: &Catalog) -> anyhow::Result<Option<Mechanism>> {
     }))
 }
 
-fn check_schedule_args(a: &SetupScheduleArgs) -> anyhow::Result<()> {
-    TimeOfDay::parse(&a.time).ok_or_else(|| usage(format!("invalid --time {:?}", a.time)))?;
-    TimeOfDay::parse(&a.deep_time)
-        .ok_or_else(|| usage(format!("invalid --deep-time {:?}", a.deep_time)))?;
-    Weekday::parse(&a.deep_day)
-        .ok_or_else(|| usage(format!("invalid --deep-day {:?}", a.deep_day)))?;
-    Ok(())
+/// The schedule to register: the options given, else what is registered, else the
+/// defaults. So adding the digest does not reset the other times.
+fn requested_schedule(cat: &Catalog, a: &SetupScheduleArgs) -> anyhow::Result<Value> {
+    let old = cat.setting("schedule.registered")?.unwrap_or(Value::Null);
+    let pick = |given: &Option<String>, key: &str, default: &str| {
+        given
+            .clone()
+            .or_else(|| old.get(key).and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_else(|| default.to_string())
+    };
+    let time = pick(&a.time, "time", "19:30");
+    let deep_day = pick(&a.deep_day, "deep_day", "mon");
+    let deep_time = pick(&a.deep_time, "deep_time", "18:30");
+    let digest = match a.no_digest {
+        true => String::new(),
+        false => pick(&a.digest_time, "digest_time", ""),
+    };
+    TimeOfDay::parse(&time).ok_or_else(|| usage(format!("invalid --time {time:?}")))?;
+    TimeOfDay::parse(&deep_time)
+        .ok_or_else(|| usage(format!("invalid --deep-time {deep_time:?}")))?;
+    Weekday::parse(&deep_day).ok_or_else(|| usage(format!("invalid --deep-day {deep_day:?}")))?;
+    let mut reg = json!({
+        "mechanism": Mechanism::for_os(a.systemd),
+        "time": time, "deep_day": deep_day, "deep_time": deep_time,
+    });
+    if a.digest_time.is_some() || !digest.is_empty() {
+        TimeOfDay::parse(&digest)
+            .ok_or_else(|| usage(format!("invalid --digest-time {digest:?}")))?;
+        reg["digest_time"] = json!(digest);
+    }
+    Ok(reg)
 }
 
 /// Register (or, with `a.remove`, remove) the scheduled jobs. Returns the
@@ -345,11 +370,7 @@ pub(crate) fn apply_schedule(
     a: &SetupScheduleArgs,
 ) -> anyhow::Result<(Value, String)> {
     let user_home = skills::user_home()?;
-    let reg = json!({
-        "mechanism": Mechanism::for_os(a.systemd),
-        "time": a.time, "deep_day": a.deep_day, "deep_time": a.deep_time,
-    });
-    check_schedule_args(a)?;
+    let reg = requested_schedule(cat, a)?;
     let (spec, mechanism) = schedule_spec_from_settings(ctx, cat, &reg)?;
     if a.remove {
         let registered = registered_mechanism(cat)?.unwrap_or(mechanism);
@@ -365,23 +386,28 @@ pub(crate) fn apply_schedule(
     stored["binary"] = json!(spec.binary.display().to_string());
     stored["registered_at"] = json!(second_brain_kernel::util::ts(cat.now()));
     cat.set_setting("schedule.registered", &stored)?;
+    let text = |k: &str| reg.get(k).and_then(Value::as_str).unwrap_or("");
     Ok((
         json!({"step": "schedule", "mechanism": mechanism, "registered": stored}),
         format!(
-            "Registered daily sync at {} and deep sync on {} at {} ({mechanism:?}).",
-            a.time, a.deep_day, a.deep_time
+            "Registered daily sync at {} and deep sync on {} at {}{} ({mechanism:?}).",
+            text("time"),
+            text("deep_day"),
+            text("deep_time"),
+            match text("digest_time") {
+                "" => String::new(),
+                t => format!(", and the TODO digest at {t}"),
+            }
         ),
     ))
 }
 
-fn setup_schedule(ctx: &Ctx, a: SetupScheduleArgs) -> anyhow::Result<i32> {
+fn setup_schedule(ctx: &Ctx, mut a: SetupScheduleArgs) -> anyhow::Result<i32> {
     let cat = ctx.catalog()?;
+    // Jobs registered with systemd stay there; crontab would run them twice.
+    a.systemd |= registered_mechanism(&cat)? == Some(Mechanism::Systemd);
     if a.dry_run {
-        check_schedule_args(&a)?;
-        let reg = json!({
-            "mechanism": Mechanism::for_os(a.systemd),
-            "time": a.time, "deep_day": a.deep_day, "deep_time": a.deep_time,
-        });
+        let reg = requested_schedule(&cat, &a)?;
         let (spec, mechanism) = schedule_spec_from_settings(ctx, &cat, &reg)?;
         if a.remove {
             let registered = registered_mechanism(&cat)?.unwrap_or(mechanism);
@@ -410,6 +436,12 @@ fn setup_schedule(ctx: &Ctx, a: SetupScheduleArgs) -> anyhow::Result<i32> {
         return Ok(exit::OK);
     }
     let (report, message) = apply_schedule(ctx, &cat, &a)?;
+    if !a.remove
+        && report.pointer("/registered/digest_time").is_some()
+        && super::digest::enabled_sinks(&cat)?.is_empty()
+    {
+        eprintln!("warning: the digest has no destination yet; run `sb digest setup slack-dm`");
+    }
     if ctx.json {
         ctx.out_json("sb.setup/v1", report);
     } else {
@@ -550,9 +582,11 @@ fn defaults(ctx: &Ctx) -> anyhow::Result<i32> {
     if let Err(e) = setup_schedule(
         ctx,
         SetupScheduleArgs {
-            time: "19:30".into(),
-            deep_day: "mon".into(),
-            deep_time: "18:30".into(),
+            time: None,
+            deep_day: None,
+            deep_time: None,
+            digest_time: None,
+            no_digest: false,
             systemd: false,
             remove: false,
             dry_run: false,

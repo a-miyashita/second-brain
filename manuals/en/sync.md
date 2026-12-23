@@ -103,9 +103,13 @@ $ sb setup schedule --time 19:30 --deep-day mon --deep-time 18:30
 | `--time <HH:MM>` | `19:30` | The time of the daily sync |
 | `--deep-day <day>` | `mon` | The day of the weekly deep sync |
 | `--deep-time <HH:MM>` | `18:30` | The time of the weekly deep sync |
+| `--digest-time <HH:MM>` | | Also send the [TODO digest](digest.md) every day at this time |
+| `--no-digest` | | Remove the digest job |
 | `--systemd` | | On Linux, use systemd timers instead of cron |
 | `--dry-run` | | Show what the command would register. The command registers nothing |
 | `--remove` | | Remove the scheduled jobs |
+
+If you run the command again, a time that you leave out keeps its value.
 
 The tool uses the scheduler of your operating system:
 

@@ -108,6 +108,49 @@ pub(crate) fn validate_setting(key: &str, value: &Value) -> anyhow::Result<()> {
     {
         return Err(usage(format!("{key} is a positive whole number")));
     }
+    if key == "digest.timezone" {
+        return match value.as_str() {
+            Some(name) if second_brain_kernel::budget::is_valid_tz(name) => Ok(()),
+            _ => Err(usage(
+                "digest.timezone is an IANA time zone name, like \"Asia/Tokyo\"",
+            )),
+        };
+    }
+    if key == "digest.group_limit" && value.as_u64().is_none_or(|n| n == 0) {
+        return Err(usage(format!("{key} is a positive whole number")));
+    }
+    if matches!(key, "digest.upcoming_days" | "digest.undated_limit")
+        && value.as_u64().is_none_or(|n| n > 10_000)
+    {
+        return Err(usage(format!("{key} is a whole number (0 or more)")));
+    }
+    if key == "digest.sync_time_limit" {
+        let s = value
+            .as_str()
+            .ok_or_else(|| usage("digest.sync_time_limit is a duration, like \"10m\""))?;
+        util::parse_duration(s)?;
+    }
+    if key == "digest.sinks"
+        && !value
+            .as_array()
+            .is_some_and(|a| a.iter().all(|s| s == second_brain_slack::digest::SINK))
+    {
+        return Err(usage(
+            "digest.sinks is a list of destinations: \"slack_dm\"",
+        ));
+    }
+    if key == "digest.slack_dm.account" && !value.is_string() {
+        return Err(usage(format!("{key} takes an account ID")));
+    }
+    if key == "digest.slack_dm.source_accounts"
+        && !value
+            .as_array()
+            .is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_string))
+    {
+        return Err(usage(
+            "digest.slack_dm.source_accounts is a list of account IDs, or [\"*\"] for all",
+        ));
+    }
     if key == "ingest.web.max_redirects" && value.as_u64().is_none() {
         return Err(usage(
             "ingest.web.max_redirects is a whole number (0 or more)",

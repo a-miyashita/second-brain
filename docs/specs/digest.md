@@ -2,8 +2,8 @@
 
 Related ADRs: 0003, 0009, 0011, 0024, 0025.
 
-**Status: proposed, not implemented.** The other specs and the manual are updated in the
-same change as the code ([Documents to update](#documents-to-update)).
+**Status: implemented; the spikes S-D1 to S-D3 are open** ([Plan](#plan)): they need a real
+workspace.
 
 `sb digest today` lists the user's open TODOs for today from the catalog and can publish
 the list to configured destinations (sinks). The first sink is `slack_dm`.
@@ -25,7 +25,7 @@ sb digest status [--json]
 |---|---|
 | `sb digest today` | Print the digest of all enabled accounts. No network, nothing recorded |
 | `... --to slack_dm` | Preview: apply the sink's account list and print what it would send. Works before the sink is in `digest.sinks`. No network |
-| `... --publish` | Send to every sink in `digest.sinks`, or only to those of `--to` |
+| `... --publish` | Send to every sink in `digest.sinks`, or only to those of `--to`, which must be in it |
 | `... --sync` | First run a normal sync ("Sync first") |
 | `... --force` | With `--publish`: send even if today's slot is `sent` or `unknown` |
 | `sb digest setup slack-dm` | Read the bot token from a hidden prompt or stdin, check it, open the DM, store the settings and add `slack_dm` to `digest.sinks`. Sends nothing |
@@ -84,7 +84,8 @@ In `sb-kernel` (no I/O):
 pub struct Digest {
     pub kind: DigestKind,            // Today
     pub date: NaiveDate,             // local date
-    pub language: String,            // for labels
+    pub timezone: Tz,                // of `date` and of the times shown
+    pub language: Language,          // for labels
     pub groups: Vec<DigestGroup>,    // kind, items, omitted
     pub counts: DigestCounts,        // stale, later, hidden_low_confidence
     pub freshness: DigestFreshness,  // last_sync_at, sync_problem, entries_without_items
@@ -128,7 +129,8 @@ The builder is in `sb-pipeline` and uses `query_items` with an injected `Clock`.
 | `digest.slack_dm.source_accounts` | unset | Account IDs whose items may be sent, or `["*"]` for all, including accounts added later |
 
 `digest.<sink>.source_accounts` is required: without it, publishing fails with
-`digest.source_accounts_unset`. `setup` offers the only account when there is just one.
+`digest.source_accounts_unset`. An empty list is an error too, never "all". `setup` always
+asks for it (`--from`).
 
 ## Sink `slack_dm`
 
@@ -139,6 +141,7 @@ Additions to `assets/slack-app-manifest.yaml`:
 ```yaml
 features:
   app_home:
+    home_tab_enabled: false
     messages_tab_enabled: true
     messages_tab_read_only_enabled: true
   bot_user:
@@ -162,7 +165,9 @@ without the digest see no new warning.
    `identity`; otherwise `digest.workspace_mismatch`. Check the scopes.
 3. `conversations.open` with `users` = the `user_id` of `identity`.
 4. Store the secret `slack.bot_token` (scope `account:<id>`), the settings, and in the account
-   `config` the key `digest_dm_channel` (read-only in the settings screen).
+   `config` the keys `digest_dm_channel` and `digest_dm_identity` (read-only in the settings
+   screen). When the account later signs in as another user, the two identities differ and
+   publishing fails until setup runs again: the DM belongs to the former user.
 
 Nothing is stored when a step fails. The token is never a command-line argument.
 Running setup again replaces the token.
@@ -175,6 +180,7 @@ Running setup again replaces the token.
 - Item text and titles are untrusted. `&`, `<` and `>` are escaped, so that text such as
   `<!channel>` or a forged link stays text. Newlines become spaces. Only `https` URLs become
   links; a local path is shown as text.
+- Sections are sent with `verbatim: true`, so names such as `@channel` are not parsed.
 - Slack limits are respected (50 blocks, 3000 characters per section): an item is cut at 300
   characters, and items that do not fit are added to the omitted count.
 
@@ -187,6 +193,7 @@ The retry loop of `SlackClient::call` is for reads. Posting has its own:
 | Connection could not be established | Retry with backoff, then `NotSent` |
 | HTTP 429 | Wait for `Retry-After`, retry, then `NotSent` |
 | `ok: false`, auth codes | `Auth`. The account does **not** become `needs_reauth`: its user token is fine |
+| `ok: false` with `internal_error`, `fatal_error`, `service_unavailable`, `request_timeout` | `Unknown`, no retry: Slack says that part of the call may have succeeded |
 | `ok: false`, other codes | `Rejected` |
 | Timeout or lost connection after sending, HTTP 5xx, unreadable answer | `Unknown`, no retry |
 
@@ -199,7 +206,7 @@ stay excluded.
 
 ## Publications
 
-Table `publications`, in the next free migration number:
+Table `publications` (migration `0006`):
 
 | Column | Notes |
 |---|---|
@@ -227,8 +234,10 @@ The claim makes two concurrent runs safe without the sync lock. `--force` also t
 stop the others.
 
 A `failed` or `unknown` result opens the issue `digest.publish_failed` (error) or
-`digest.delivery_unknown` (warning), with the sink's account. The next `sent` of that sink
-resolves both. A run is recorded in `runs` with the command `digest`.
+`digest.delivery_unknown` (warning), with the sink's account. A configuration error of
+`--publish` opens `digest.publish_failed` as well, because a scheduled run has no reader. A
+run in which every sink delivered resolves both. `--publish` is recorded in `runs` with the
+command `digest`; printing is not.
 
 ## Sync first
 
@@ -243,8 +252,9 @@ caps. Then the digest is built **whatever the result was**:
 ## Scheduling
 
 `sb setup schedule --digest-time HH:MM` registers a third job, `digest`;
-`--no-digest` removes it. Without either option a registered digest job is kept. The
-suggested time is 08:30. Command line:
+`--no-digest` removes it. An option that is not given keeps its registered value (also
+`--time`, `--deep-day`, `--deep-time` and systemd), so adding the digest does not reset the
+other jobs. The suggested time is 08:30. Command line:
 
 ```text
 <abs path to second-brain> --home <abs home> digest today --sync --publish
@@ -277,14 +287,15 @@ A late run sends the digest of the current day. Earlier days are not sent.
 ```
 
 `publications` is empty without `--publish`. With several sinks, `groups` and `counts` are
-those of the unfiltered digest. `sb digest status` uses `sb.digest-status/v1`.
+those of the unfiltered digest. `--to` without `--publish` adds
+`previews`: `[{"sink", "text", "payload"}]`. `sb digest status` uses `sb.digest-status/v1`.
 
 ## Doctor
 
 | ID | Check | Severity |
 |---|---|---|
 | `digest.config` | Every sink is known and has its account, secret, DM channel and `source_accounts`; the accounts exist | error |
-| `digest.recent` | With the job registered: today's or yesterday's digest was sent; no `unknown` slot | warning |
+| `digest.recent` | With the job registered for two days: a digest of the last two days was sent | warning |
 | `digest.online` (`--online`) | `auth.test` with the bot token; scopes present. Sends nothing | error |
 
 `schedule.registered` covers the third job.
@@ -319,7 +330,7 @@ Spikes (need a real workspace):
 | S-D2 | Does the user token see that DM under the same channel ID in `users.conversations`? | "Not ingesting the digest" |
 | S-D3 | Does the user token stay the same when the app is reinstalled with bot scopes? | Setup steps, manual |
 
-Tasks, each a small commit that keeps the tree green:
+Tasks (done):
 
 1. `sb-kernel`: `Digest` types, grouping as a pure function, `Publisher`.
 2. `sb-pipeline`: the builder; `sb-cli`: `sb digest today` (print and `--json`), settings.
@@ -343,16 +354,3 @@ Tests:
   connections at once, `--force`.
 - Source: the digest DM is skipped with `exclude_bot_dms = false`.
 - Scheduler: rendering with and without the third job for each mechanism.
-
-## Documents to update
-
-| Document | Change |
-|---|---|
-| ADR-0011 | Amendment: the `slack_dm` sink uses the bot token and DM of ADR-0025 |
-| [cli.md](cli.md) | Commands and exit codes |
-| [data-model.md](data-model.md) | `publications`, `slack.bot_token`, `digest_dm_channel`. It names migration `0006` for the reconcile stage, as do [items.md](items.md) and [items-plan.md](items-plan.md): the feature that ships second takes the next number |
-| [architecture.md](architecture.md) | `Publisher`, `Digest` |
-| [accounts-and-auth.md](accounts-and-auth.md) | "Not a bot token" applies to reading |
-| [source-slack.md](source-slack.md) | The skipped DM; "Slack itself is only read" |
-| [setup-and-scheduling.md](setup-and-scheduling.md), [doctor.md](doctor.md), [agent-integration.md](agent-integration.md) | The third job, checks, skill rule |
-| `manuals/en/` | `concepts.md` ("It only reads"), `slack-account.md`, `settings.md`, `commands.md`, and a guide for the digest |

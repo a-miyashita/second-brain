@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod budget;
 pub mod coverage;
+pub mod digest;
 pub mod doctor;
 pub mod folder;
 pub mod ingest;

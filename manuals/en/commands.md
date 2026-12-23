@@ -20,7 +20,7 @@ This chapter lists all commands. Add `--help` to a command to see its options.
 | `sb setup --yes` | Do the setup steps that have defaults, without the screen |
 | `sb setup home` | Create the home directory and the database |
 | `sb setup llm` | Create or change a summarizer profile |
-| `sb setup schedule` | Register or remove the daily sync |
+| `sb setup schedule` | Register or remove the daily sync and the daily digest |
 | `sb setup skills` | Install or remove the agent skills |
 | `sb setup env` | Save `SECOND_BRAIN_HOME` for scheduled jobs and agents |
 | `sb config` | Open the settings screen |
@@ -74,6 +74,16 @@ This chapter lists all commands. Add `--help` to a command to see its options.
 | `sb review` | Show summaries next to their source text |
 | `sb stats` | Show the totals |
 | `sb budget` | Show the summarization spend |
+
+## TODO digest
+
+| Command | Purpose |
+|---|---|
+| `sb digest today` | Show your open TODOs for today |
+| `sb digest today --to slack_dm` | Show what the tool would send to Slack |
+| `sb digest today --publish` | Send the digest. Add `--sync` to collect new data first |
+| `sb digest setup slack-dm` | Turn on the Slack direct message |
+| `sb digest status` | Show the last digests that the tool sent |
 
 ## Operate
 

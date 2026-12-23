@@ -75,6 +75,9 @@ pub enum Command {
     Recent(RecentArgs),
     /// Structured items: decisions, actions, resolved matters, questions, accomplishments.
     Items(ItemsArgs),
+    /// The TODOs of the day: print them, or send them to a destination.
+    #[command(subcommand)]
+    Digest(DigestCmd),
     /// Counts by account, source, raw status and summary status/model.
     Stats,
     /// Summarization spend against the weekly and monthly budget.
@@ -137,14 +140,21 @@ pub struct SetupLlmArgs {
 
 #[derive(Debug, Args)]
 pub struct SetupScheduleArgs {
-    /// Daily sync time.
-    #[arg(long, default_value = "19:30", value_name = "HH:MM")]
-    pub time: String,
-    /// Day of the weekly deep sync.
-    #[arg(long, default_value = "mon", value_name = "DAY")]
-    pub deep_day: String,
-    #[arg(long, default_value = "18:30", value_name = "HH:MM")]
-    pub deep_time: String,
+    /// Daily sync time (default: as registered, else 19:30).
+    #[arg(long, value_name = "HH:MM")]
+    pub time: Option<String>,
+    /// Day of the weekly deep sync (default: as registered, else mon).
+    #[arg(long, value_name = "DAY")]
+    pub deep_day: Option<String>,
+    /// Time of the weekly deep sync (default: as registered, else 18:30).
+    #[arg(long, value_name = "HH:MM")]
+    pub deep_time: Option<String>,
+    /// Also sync and send the TODO digest every day at this time.
+    #[arg(long, value_name = "HH:MM", conflicts_with = "no_digest")]
+    pub digest_time: Option<String>,
+    /// Remove the digest job.
+    #[arg(long)]
+    pub no_digest: bool,
     /// Linux: use systemd user timers instead of crontab.
     #[arg(long)]
     pub systemd: bool,
@@ -163,6 +173,48 @@ pub struct SetupSkillsArgs {
     pub target: String,
     #[arg(long)]
     pub remove: bool,
+}
+
+// ---------- digest ----------
+
+#[derive(Debug, Subcommand)]
+pub enum DigestCmd {
+    /// Today's open TODOs. Prints them; only --publish sends.
+    Today(DigestTodayArgs),
+    /// Turn on a destination. Sends nothing.
+    #[command(subcommand)]
+    Setup(DigestSetup),
+    /// The last digests sent.
+    Status,
+}
+
+#[derive(Debug, Args)]
+pub struct DigestTodayArgs {
+    /// Send to the destinations in digest.sinks, once per day.
+    #[arg(long)]
+    pub publish: bool,
+    /// Only this destination (slack_dm); without --publish, preview it.
+    #[arg(long, value_name = "SINK")]
+    pub to: Vec<String>,
+    /// Run a normal sync first, for at most digest.sync_time_limit.
+    #[arg(long)]
+    pub sync: bool,
+    /// Send even if today's digest was, or may have been, sent.
+    #[arg(long, requires = "publish")]
+    pub force: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DigestSetup {
+    /// A DM from the bot of your Slack app to you. Asks for the bot token.
+    SlackDm {
+        /// The Slack account whose workspace receives the digest.
+        #[arg(long, value_name = "ID")]
+        account: String,
+        /// Accounts whose TODOs may be sent there (comma-separated), or `all`.
+        #[arg(long, value_name = "ID,..", value_delimiter = ',', required = true)]
+        from: Vec<String>,
+    },
 }
 
 // ---------- config ----------

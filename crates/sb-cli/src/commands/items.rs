@@ -202,7 +202,7 @@ fn due_date(s: &str, now: chrono::DateTime<chrono::Utc>) -> anyhow::Result<Strin
         .to_string())
 }
 
-fn item_json(
+pub(crate) fn item_json(
     cat: &Catalog,
     labels: &HashMap<String, String>,
     v: &ItemView,

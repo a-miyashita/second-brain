@@ -95,4 +95,6 @@ private.
   summarizer that you choose. If you choose an LLM API, the tool sends the text of an
   entry to that service to get a summary.
 - It does not change your data in Slack, Google or Microsoft 365. It only reads.
+  There is one exception, which is off until you turn it on: the [TODO digest](digest.md)
+  sends a direct message to you.
 - It does not read Slack content that you cannot read yourself.

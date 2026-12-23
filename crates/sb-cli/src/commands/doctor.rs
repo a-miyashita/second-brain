@@ -92,6 +92,10 @@ fn issue_hint(code: &str, account: Option<&str>, entry_uid: Option<&str>) -> Opt
             Some(u) => format!("sb refetch --entry {u}"),
             None => "sb refetch --raw-missing".into(),
         },
+        "digest.publish_failed" => "sb digest today --publish".into(),
+        "digest.delivery_unknown" => {
+            "look at the destination; `sb digest today --publish --force` sends it again".into()
+        }
         c if c.starts_with("folder.") => format!("sb folder check {acct}"),
         c if c.starts_with("sync.") => format!("sb sync --account {acct}"),
         _ => return None,
@@ -297,6 +301,7 @@ pub async fn run(ctx: &Ctx, a: DoctorArgs) -> anyhow::Result<i32> {
     check_llm(&cat, &a, &mut r).await?;
     let scheduled = check_schedule(ctx, &cat, &a, &mut r)?;
     check_runs(&cat, scheduled, &mut r)?;
+    check_digest(&cat, &a, &mut r).await?;
     check_summaries(&cat, &mut r)?;
     check_items(&cat, &mut r)?;
     check_budget(&cat, &mut r)?;
@@ -725,6 +730,82 @@ fn check_runs(cat: &Catalog, scheduled: bool, r: &mut Report) -> anyhow::Result<
                 second_brain_kernel::util::ts(when)
             )),
         ),
+    }
+    Ok(())
+}
+
+/// `digest.config`, `digest.recent` and `digest.online` (ADR-0025).
+async fn check_digest(cat: &Catalog, a: &DoctorArgs, r: &mut Report) -> anyhow::Result<()> {
+    use second_brain_store::PublicationStatus;
+    let sinks = super::digest::enabled_sinks(cat)?;
+    let scheduled = cat
+        .setting("schedule.registered")?
+        .filter(|v| v.get("digest_time").is_some_and(Value::is_string));
+    if sinks.is_empty() {
+        if scheduled.is_some() {
+            r.add(
+                "digest.config",
+                Status::Warning,
+                Some("the digest job is registered, but no destination is turned on".into()),
+                Some("sb digest setup slack-dm, or sb setup schedule --no-digest"),
+            );
+        }
+        return Ok(());
+    }
+    let problems = super::digest::sink_problems(cat)?;
+    if problems.is_empty() {
+        r.ok("digest.config", Some(sinks.join(", ")));
+    } else {
+        r.add(
+            "digest.config",
+            Status::Error,
+            Some(problems.join("; ")),
+            Some("sb digest setup slack-dm"),
+        );
+        return Ok(());
+    }
+    if a.online {
+        match super::digest::sink_online(cat).await? {
+            Ok(()) => r.ok("digest.online", None),
+            Err(m) => r.add(
+                "digest.online",
+                Status::Error,
+                Some(m),
+                Some("sb digest setup slack-dm"),
+            ),
+        }
+    }
+    let Some(reg) = scheduled else {
+        return Ok(());
+    };
+    // Nothing is expected before the job had two days to run.
+    let new = reg
+        .get("registered_at")
+        .and_then(Value::as_str)
+        .and_then(second_brain_kernel::util::parse_ts)
+        .is_some_and(|t| cat.now() - t < ChronoDuration::hours(48));
+    let since = (cat.now() - ChronoDuration::hours(48))
+        .format("%Y-%m-%d")
+        .to_string();
+    for s in &sinks {
+        let rows = cat.publications(Some(s), 7)?;
+        let sent = rows
+            .iter()
+            .find(|p| p.status == PublicationStatus::Sent)
+            .map(|p| p.local_date.clone());
+        if sent.as_ref().is_some_and(|d| *d >= since) || new {
+            r.ok("digest.recent", sent.map(|d| format!("{s}: {d}")));
+        } else {
+            r.add(
+                "digest.recent",
+                Status::Warning,
+                Some(match sent {
+                    Some(d) => format!("the last digest sent to {s} is of {d}"),
+                    None => format!("no digest was sent to {s} yet"),
+                }),
+                Some("sb digest status; sb digest today --publish"),
+            );
+        }
     }
     Ok(())
 }
