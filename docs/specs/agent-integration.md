@@ -81,6 +81,11 @@ references/
    - The skill reference `references/items-guide.md` holds the command table above, the
      JSON fields and examples. `search-guide.md` points to it.
 
+9. **The digest** (ADR-0025, skill version 6). `sb digest today --json` answers "what should I
+   do today?" with the items grouped by due date. The agent never runs `--publish`, `--sync`
+   or `sb digest setup` on its own: the first sends a message, the second can spend money.
+   The MCP server has no publishing tool.
+
 - The frontmatter description lists trigger phrases in both English and Japanese. Version
   5 adds the phrases for tasks and periods: 「今日のTODOは？」「やることは？」「今週何があった？」
   「この半年で何をした？」「返事待ちは？」, and "what are my TODOs", "what happened today",

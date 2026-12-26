@@ -5,7 +5,10 @@ This chapter shows how to connect a Slack workspace.
 ## What the tool reads
 
 The tool reads Slack with **your own** permissions. It sees what you can see. It
-cannot post or change anything.
+cannot post or change anything with these permissions.
+
+The app also has a small bot. The bot can only send messages. The tool uses it only if you
+turn on the [TODO digest](digest.md).
 
 | Content | What the tool reads |
 |---|---|

@@ -4,12 +4,24 @@
 # "From an app manifest", pick your workspace and paste this file.
 # Then install it to the workspace and copy the "User OAuth Token" (xoxp-...).
 #
+# The bot part is only for the daily TODO digest (`sb digest`, ADR-0025): the bot sends
+# you a direct message. It reads nothing. Without the digest you can delete `features`
+# and the `bot` scopes.
+#
 # Do NOT enable "Distribute App": internal apps keep the normal rate limits,
 # while distributed non-Marketplace apps are limited to 1 request per minute
 # for conversations.history.
 display_information:
   name: second-brain
-  description: Personal knowledge base reader (user token, read-only)
+  description: Personal knowledge base reader (reads with your token; can send you your TODOs)
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: true
+  bot_user:
+    display_name: second-brain
+    always_online: false
 oauth_config:
   scopes:
     user:
@@ -25,6 +37,9 @@ oauth_config:
       - users:read.email
       - search:read
       - files:read
+    bot:
+      - chat:write
+      - im:write
 settings:
   org_deploy_enabled: false
   socket_mode_enabled: false

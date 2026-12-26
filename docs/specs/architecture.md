@@ -102,7 +102,8 @@ Crate dependency rules:
 | `Item`, `ItemKind`, `ItemStatus`, `Confidence` | A structured conclusion of an entry and its parts (ADR-0024, [items.md](items.md)). `SummaryOutput` carries `items: Vec<ItemDraft>` |
 | `SectionOrigin` | `generated`, `extracted`, `user` |
 | `Generator` | `generator_kind`, `provider`, `model`, `prompt_version` |
-| Traits | `Source`, `Summarizer`, `SearchBackend`, `Notifier`, `Clock` (for testing) |
+| `Digest`, `DigestGroup`, `DigestItem` | The TODOs of a day, ready for any publisher (ADR-0025, [digest.md](digest.md)) |
+| Traits | `Source`, `Summarizer`, `SearchBackend`, `Notifier`, `Publisher`, `Clock` (for testing) |
 
 ## Runtime conventions
 

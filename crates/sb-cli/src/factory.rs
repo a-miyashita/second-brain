@@ -18,6 +18,8 @@ use second_brain_store::{Account, Catalog, SecretScope};
 pub struct Factory;
 
 pub const SLACK_TOKEN: &str = "slack.user_token";
+/// The bot token of the digest (ADR-0025). Never used for reading.
+pub const SLACK_BOT_TOKEN: &str = "slack.bot_token";
 pub const GOOGLE_CLIENT: &str = "google.oauth_client";
 pub const GOOGLE_REFRESH: &str = "google.refresh_token";
 pub const MICROSOFT_REFRESH: &str = "microsoft.refresh_token";

@@ -370,6 +370,19 @@ fn schedule_fields_are_checked() {
     assert!(app.modals.is_empty());
     assert_eq!(app.schedule.time, "07:15");
     assert!(screen(&app).contains("Daily sync time        07:15"));
+
+    // The digest is off until it has a time; empty turns it off again.
+    assert!(screen(&app).contains("Daily digest time      off"));
+    for (text, shown) in [("08:30", "08:30"), ("", "off")] {
+        select(&mut app, &ctx, "Daily digest time");
+        press(&mut app, &ctx, KeyCode::Enter);
+        clear(&mut app, &ctx);
+        typed(&mut app, &ctx, text);
+        press(&mut app, &ctx, KeyCode::Enter);
+        assert!(app.modals.is_empty());
+        assert_eq!(app.schedule.digest_time, text);
+        assert!(screen(&app).contains(&format!("Daily digest time      {shown}")));
+    }
 }
 
 #[test]

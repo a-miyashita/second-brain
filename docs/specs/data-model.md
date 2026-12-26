@@ -1,6 +1,6 @@
 # Data model (catalog schema)
 
-Related ADRs: 0002, 0003, 0005, 0007, 0011, 0013, 0014, 0017, 0022, 0023, 0024.
+Related ADRs: 0002, 0003, 0005, 0007, 0011, 0013, 0014, 0017, 0022, 0023, 0024, 0025.
 
 SQLite, WAL mode, `foreign_keys = ON`. Timestamps are stored as RFC 3339 text in UTC.
 IDs named `id INTEGER` are internal rowids. Entry IDs exposed to users are
@@ -30,7 +30,7 @@ Per-account settings live in `accounts.config`, not here.
 | `kind` | TEXT | `google`, `microsoft`, `slack`, `imap`, `local`, `web` |
 | `label` | TEXT | display name |
 | `identity` | TEXT | e.g. `alice@example.com`, `T0123:U0456` (Slack), `<tid>:<oid>` (Microsoft) |
-| `config` | TEXT (JSON) | source settings, e.g. Slack `full_channels`. Also `aliases` (names and emails of the user, collected automatically, read-only) and `extra_aliases` (optional, user-edited); see [accounts-and-auth.md](accounts-and-auth.md#self-aliases) |
+| `config` | TEXT (JSON) | source settings, e.g. Slack `full_channels`. Also `aliases` (names and emails of the user, collected automatically, read-only) and `extra_aliases` (optional, user-edited); see [accounts-and-auth.md](accounts-and-auth.md#self-aliases). A Slack account with the digest also has `digest_dm_channel` and `digest_dm_identity` (written by `sb digest setup`, read-only) |
 | `status` | TEXT | `active`, `disabled`, `needs_reauth` |
 | `created_at`, `updated_at` | TEXT | |
 
@@ -41,7 +41,7 @@ The `local` and `web` pseudo-accounts are created by `sb setup home`.
 | Column | Type | Notes |
 |---|---|---|
 | `scope` | TEXT | `account:<id>` or `global` |
-| `name` | TEXT | e.g. `google.refresh_token`, `google.oauth_client`, `microsoft.refresh_token`, `slack.user_token`, `anthropic.api_key` |
+| `name` | TEXT | e.g. `google.refresh_token`, `google.oauth_client`, `microsoft.refresh_token`, `slack.user_token`, `slack.bot_token` (digest only, ADR-0025), `anthropic.api_key` |
 | `value` | TEXT | never logged or printed unmasked |
 | `expires_at` | TEXT NULL | |
 | `updated_at` | TEXT | |
@@ -171,7 +171,7 @@ the search index: it can be emptied and recomputed from `items`. Created by migr
 
 Unique: `(from_item, to_item, relation)`. Indexes on `from_item` and `to_item`. A
 re-summarization deletes the entry's items, so both directions of its links disappear by
-cascade; the reconcile queue (migration `0006`, items.md) re-judges the entries on the
+cascade; the reconcile queue (a later migration, items.md) re-judges the entries on the
 other end.
 
 ### `llm_usage`
@@ -257,7 +257,7 @@ Expiring cache, for example the Slack user directory.
 | Column | Notes |
 |---|---|
 | `id` | |
-| `command` | `sync`, `sync --deep`, `ingest`, `resummarize`, `refetch`, `import`, ... |
+| `command` | `sync`, `sync --deep`, `ingest`, `resummarize`, `refetch`, `import`, `digest`, ... |
 | `trigger` | `manual`, `schedule`, `mcp` |
 | `started_at`, `finished_at` | |
 | `status` | `running`, `ok`, `partial`, `failed`, `interrupted`, `stopped_by_limit` |
@@ -279,6 +279,12 @@ Expiring cache, for example the Slack user directory.
 
 Uniqueness: an open issue is unique by `(code, account_id, entry_id)`. Repeated
 occurrences update `last_seen_at`.
+
+### `publications`
+
+Digests sent to a destination (ADR-0025, migration `0006`, [digest.md](digest.md#publications)):
+`id, kind, local_date, sink, status, attempts, external_ref, item_count, error, started_at,
+finished_at`, unique by `(kind, local_date, sink)`. Holds no message text.
 
 ### Search backend tables (`sqlite-fts`)
 
@@ -340,11 +346,15 @@ keeps backends swappable.
    always agree on the generator and prompt version. An entry that falls below the summary thresholds later (`skipped`) keeps its old generated sections and therefore its old items, as before; import deletes them with the summary it replaces.
 8. No `item_links` row connects two items of the same entry.
 
+### Migration `0006` (ADR-0025)
+
+Creates `publications`. It changes no other table. The `digest.*` settings are code defaults.
+
 ### Migration `0005` (ADR-0024)
 
 Creates `items`, `item_links` and their indexes. It changes no other table. The `sections`
 kinds do not change: the `decisions` and `action_items` sections are rendered from items.
-The `items.*` settings are code defaults, not rows. A later migration `0006` (reconcile
+The `items.*` settings are code defaults, not rows. A later migration (reconcile
 stage) adds `reconcile_queue` and `llm_usage.purpose`.
 
 ### Migration `0004` (ADR-0022)

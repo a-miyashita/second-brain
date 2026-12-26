@@ -3,6 +3,7 @@
 pub mod budget;
 pub mod clock;
 pub mod coverage;
+pub mod digest;
 pub mod document;
 pub mod folder;
 pub mod items;

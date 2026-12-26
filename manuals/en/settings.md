@@ -90,6 +90,21 @@ $ sb config set ingest.local.deny '["**/private/**"]'
 
 See [Folders and linked documents](folders-and-links.md).
 
+## TODO digest
+
+| Key | Default | Meaning |
+|---|---|---|
+| `digest.sinks` | `[]` | Where `sb digest today --publish` sends the digest: `slack_dm` |
+| `digest.timezone` | time zone of the computer | The time zone that decides what "today" is |
+| `digest.upcoming_days` | 3 | How many days ahead the digest shows due dates |
+| `digest.group_limit` | 10 | The most TODOs in each group with a due date |
+| `digest.undated_limit` | 5 | The most TODOs without a due date |
+| `digest.sync_time_limit` | `10m` | The most time that `--sync` can take |
+| `digest.slack_dm.account` | none | The Slack account that gets the digest |
+| `digest.slack_dm.source_accounts` | none | The accounts whose TODOs the digest can show in Slack. `["*"]` means all accounts |
+
+`sb digest setup slack-dm` sets the last two. See [TODO digest](digest.md).
+
 ## Other
 
 | Key | Default | Meaning |

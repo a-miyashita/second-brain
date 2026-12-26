@@ -6,6 +6,7 @@ happened"**, not about a topic. Search needs a term; "my TODOs today" has none.
 | Question | Command |
 |---|---|
 | "What are my TODOs / what do I have to do / what is due?" | `sb items --kind action --status open --mine --json` (add `--due-by today` for today and overdue) |
+| "What should I do today?" | `sb digest today --json`: the same items in the groups `overdue`, `today`, `upcoming`, `undated`; `counts` has what is not listed, `freshness` how current the data is. Never add `--publish` |
 | "What am I waiting for?" | `sb items --kind action --status open --asked-by-me --json` |
 | "What did I do in the last N months?" | `sb items --kind action --kind accomplishment --kind resolved --status done --mine --since <N>d --json` (`accomplishment` and `resolved` have no status: drop `--status` for them, or run two queries) |
 | "What is still unanswered?" | `sb items --kind question --status open --json` |

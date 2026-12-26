@@ -10,7 +10,7 @@ description: >-
   tasks and periods without a keyword ("what are my TODOs", "what happened today",
   "what did I do last quarter", 「今日のTODOは？」「やることは？」「今週何があった？」
   「この半年で何をした？」「返事待ちは？」).
-version: 5
+version: 6
 ---
 
 # second-brain
@@ -29,6 +29,7 @@ The user's knowledge base is searched with the `sb` command (also installed as
 
   ```sh
   sb items --kind action --status open --mine --json     # my open TODOs
+  sb digest today --json                                 # the same, grouped for today
   sb recent --since today --json                         # what happened today
   ```
 
@@ -98,6 +99,12 @@ settings. You may read them (`sb folder list --json`, `sb scan-links --json`) to
 questions such as "is this folder synced?" or "was the link picked up?", but never
 add or remove folders, run `sb scan-links --ingest` or change `links.*` settings
 yourself: tell the user the command instead.
+
+## 5. Never send
+
+`sb digest today --publish` sends a message to the user's Slack. Never run it, nor
+`sb digest today --sync` or `sb digest setup`, unless the user asks for exactly that;
+give the user the command instead.
 
 ## Troubleshooting
 

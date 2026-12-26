@@ -23,6 +23,7 @@ manual uses `sb`.
 | [Folders and linked documents](folders-and-links.md) | How to sync a Drive, SharePoint or OneDrive folder, and how to add the documents that people link in Slack |
 | [Importing data](import.md) | How to import data from an import bundle |
 | [Summaries and cost](summaries.md) | How to choose a summarizer, and how to limit its cost |
+| [TODO digest](digest.md) | How to get your TODOs in Slack every morning |
 | [AI agents](agents.md) | How to let an AI agent search your entries |
 | [Maintenance](maintenance.md) | How to check the health of the tool, back up, and uninstall |
 | [Settings](settings.md) | All settings and their default values |

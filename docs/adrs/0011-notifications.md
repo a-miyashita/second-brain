@@ -35,3 +35,10 @@ something is visibly missing.
   change how issues are produced.
 - Sending a Slack DM needs `chat:write` in the Slack app manifest. It is added when
   the `slack_dm` sink is implemented, and users re-install the app then.
+
+## Amendments
+
+- 2026-12-23: the bot user, the `chat:write` scope and the DM that the `slack_dm` sink needs
+  exist since ADR-0025 (daily digest). When the sink is implemented, it uses that bot token
+  (`slack.bot_token`) and DM (`digest_dm_channel`), not the user token. Issues and digests
+  stay separate: `Notifier` and `Publisher` are different traits.

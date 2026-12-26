@@ -932,3 +932,173 @@ fn recent_and_items_answer_questions_without_a_keyword() {
     assert!(o.status.success());
     assert!(String::from_utf8_lossy(&o.stdout).contains("Overview of C1:2.0"));
 }
+
+#[test]
+fn digest_prints_and_refuses_to_publish_without_a_setup() {
+    use second_brain_kernel::{Confidence, ItemKind, ItemStatus, NewItem};
+
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    assert!(sb(&home, &["setup", "home", "--yes"]).status.success());
+    let open = || second_brain_store::Catalog::open(&second_brain_store::Home::new(&home)).unwrap();
+    {
+        let cat = open();
+        cat.add_account(
+            &AccountId::new("work-slack").unwrap(),
+            AccountKind::Slack,
+            "Work",
+            Some("T1:U1"),
+            &json!({}),
+        )
+        .unwrap();
+        let now = chrono::Utc::now();
+        seed_entry_with_items(
+            &cat,
+            "C1:1.0",
+            &second_brain_kernel::util::ts(now),
+            vec![NewItem {
+                ordinal: 0,
+                kind: ItemKind::Action,
+                text: "update the csv export spec".into(),
+                status: Some(ItemStatus::Open),
+                owner: Some("Dana".into()),
+                requester: None,
+                due: None,
+                actors: vec!["Dana".into()],
+                occurred_at: Some(now),
+                confidence: Confidence::High,
+                evidence: None,
+                scope_key: "slack:C1".into(),
+            }],
+        );
+    }
+    let fails = |args: &[&str], code: &str| {
+        let o = sb(&home, args);
+        assert_eq!(o.status.code(), Some(64), "{args:?}");
+        assert_eq!(json_of(&o)["error"]["code"], code, "{args:?}");
+    };
+    // Who the user is must be known: an empty list would be misleading.
+    fails(&["digest", "today", "--json"], "aliases.empty");
+    open()
+        .update_account(
+            &AccountId::new("work-slack").unwrap(),
+            None,
+            None,
+            Some(&json!({"extra_aliases": {"names": ["Dana"]}})),
+        )
+        .unwrap();
+    let v = json_of(&sb(&home, &["digest", "today", "--json"]));
+    assert_eq!(v["schema"], "sb.digest/v1");
+    let undated = &v["groups"][3];
+    assert_eq!(undated["group"], "undated");
+    assert_eq!(undated["items"][0]["text"], "update the csv export spec");
+    assert_eq!(v["publications"], json!([]));
+    let o = sb(&home, &["digest", "today"]);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("- update the csv export spec"));
+
+    // Nothing is sent, or previewed for a sink, before the accounts are named.
+    fails(
+        &["digest", "today", "--publish", "--json"],
+        "digest.no_sink",
+    );
+    fails(
+        &["digest", "today", "--to", "slack_dm", "--json"],
+        "digest.source_accounts_unset",
+    );
+    fails(
+        &["digest", "today", "--to", "pager", "--json"],
+        "digest.unknown_sink",
+    );
+    assert_eq!(
+        sb(&home, &["digest", "today", "--force"]).status.code(),
+        Some(64)
+    );
+    let set = |k: &str, v: &str| {
+        let o = sb(&home, &["config", "set", k, v]);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    set("digest.slack_dm.source_accounts", r#"["work-slack"]"#);
+    let v = json_of(&sb(
+        &home,
+        &["digest", "today", "--to", "slack_dm", "--json"],
+    ));
+    assert_eq!(v["previews"][0]["payload"]["unfurl_links"], false);
+    assert!(v["previews"][0]["payload"]["blocks"].is_array());
+
+    // A sink that is on but not set up: an error, an issue, and no publication.
+    set("digest.sinks", r#"["slack_dm"]"#);
+    fails(&["digest", "today", "--publish", "--json"], "digest.config");
+    let cat = open();
+    assert!(
+        cat.open_issues()
+            .unwrap()
+            .iter()
+            .any(|i| i.code == "digest.publish_failed")
+    );
+    let v = json_of(&sb(&home, &["digest", "status", "--json"]));
+    assert_eq!(v["schema"], "sb.digest-status/v1");
+    assert_eq!(v["publications"], json!([]));
+    let v = json_of(&sb(&home, &["doctor", "--json"]));
+    let check = v["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "digest.config")
+        .unwrap();
+    assert_eq!(check["status"], "error");
+    for (k, bad) in [
+        ("digest.sinks", r#"["pager"]"#),
+        ("digest.slack_dm.source_accounts", "[]"),
+        ("digest.timezone", "Nowhere"),
+        ("digest.group_limit", "0"),
+        ("digest.sync_time_limit", "soon"),
+    ] {
+        assert_eq!(
+            sb(&home, &["config", "set", k, bad]).status.code(),
+            Some(64),
+            "{k}"
+        );
+    }
+}
+
+#[test]
+fn the_digest_job_does_not_reset_the_other_times() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("h");
+    assert!(sb(&home, &["setup", "home", "--yes"]).status.success());
+    let render = |args: &[&str]| {
+        let mut all = vec!["setup", "schedule", "--dry-run", "--json"];
+        all.extend(args);
+        let v = json_of(&sb(&home, &all));
+        v["files"].to_string()
+    };
+    assert!(!render(&[]).contains("digest"));
+    assert!(render(&["--digest-time", "08:30"]).contains("digest"));
+    second_brain_store::Catalog::open(&second_brain_store::Home::new(&home))
+        .unwrap()
+        .set_setting(
+            "schedule.registered",
+            &json!({"time": "06:07", "deep_day": "wed", "deep_time": "05:04", "digest_time": "08:09"}),
+        )
+        .unwrap();
+    // Nothing given: everything stays as registered.
+    let kept = render(&[]);
+    assert!(kept.contains("digest"), "{kept}");
+    let changed = render(&["--digest-time", "09:10"]);
+    assert_ne!(kept, changed);
+    let default = render(&[
+        "--time",
+        "19:30",
+        "--deep-day",
+        "mon",
+        "--deep-time",
+        "18:30",
+    ]);
+    assert_ne!(kept, default);
+    assert!(!render(&["--no-digest"]).contains("digest"));
+    for bad in [["--digest-time", "25:00"], ["--digest-time", ""]] {
+        let mut args = vec!["setup", "schedule", "--dry-run"];
+        args.extend(bad);
+        assert_eq!(sb(&home, &args).status.code(), Some(64));
+    }
+}

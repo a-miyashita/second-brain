@@ -50,6 +50,12 @@ pub fn default_value(key: &str) -> Option<Value> {
         "items.candidate_days" => json!(60),
         "items.candidate_min_similarity" => json!(0.2),
         "items.link_min_confidence" => json!("medium"),
+        "digest.sinks" => json!([]),
+        "digest.timezone" => json!(os_timezone()),
+        "digest.upcoming_days" => json!(3),
+        "digest.group_limit" => json!(10),
+        "digest.undated_limit" => json!(5),
+        "digest.sync_time_limit" => json!("10m"),
         _ => return None,
     })
 }
@@ -100,6 +106,14 @@ const KNOWN_KEYS: &[&str] = &[
     "items.candidate_days",
     "items.candidate_min_similarity",
     "items.link_min_confidence",
+    "digest.sinks",
+    "digest.timezone",
+    "digest.upcoming_days",
+    "digest.group_limit",
+    "digest.undated_limit",
+    "digest.sync_time_limit",
+    "digest.slack_dm.account",
+    "digest.slack_dm.source_accounts",
     "skills.installed",
     "schedule.registered",
 ];

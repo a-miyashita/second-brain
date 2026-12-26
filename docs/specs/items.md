@@ -332,8 +332,8 @@ Designed here so that the schema is ready (migration `0005`) and the rules are f
 
 **Trigger.** The stage runs after the summarize stage of `sb sync`, and as
 `sb reconcile [--since D] [--entry UID].. [--estimate] [--dry-run] [--max-cost USD]
-[--time-limit DUR]`. It processes entries in the table `reconcile_queue` (migration
-`0006`, with `llm_usage.purpose`, below).
+[--time-limit DUR]`. It processes entries in the table `reconcile_queue` (added by
+the next free migration, with `llm_usage.purpose`, below).
 
 **Queue.** `reconcile_queue(entry_id PK, reason, enqueued_at)`. An entry is queued when
 its items are committed. When an entry is re-summarized, the commit transaction reads the
@@ -359,7 +359,7 @@ quote. Anything else is dropped. The stage writes `resolves` and `supersedes`. `
 reserved and not written.
 
 **Cost control.** It uses the budget gate and writes to `llm_usage` in the same
-transaction as the links. Migration `0006` adds `llm_usage.purpose TEXT NOT NULL DEFAULT
+transaction as the links. That migration adds `llm_usage.purpose TEXT NOT NULL DEFAULT
 'summary'` so that the ledger can tell the two apart; `sb budget --by-purpose` is optional.
 The profile is `summary.profile.reconcile`, else `summary.profile.default`.
 

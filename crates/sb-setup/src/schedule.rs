@@ -100,6 +100,8 @@ pub struct ScheduleSpec {
     pub daily: TimeOfDay,
     pub deep_day: Weekday,
     pub deep_time: TimeOfDay,
+    /// Daily time of the TODO digest (ADR-0025); `None` = no such job.
+    pub digest: Option<TimeOfDay>,
     /// `PATH` for the jobs (Unix): LLM CLI directories plus system defaults.
     pub path: String,
 }
@@ -118,8 +120,40 @@ impl Default for ScheduleSpec {
                 hour: 18,
                 minute: 30,
             },
+            digest: None,
             path: String::new(),
         }
+    }
+}
+
+impl ScheduleSpec {
+    /// The jobs to register, with their times.
+    pub fn jobs(&self) -> Vec<Job> {
+        let mut out = vec![Job::Sync, Job::SyncDeep];
+        if self.digest.is_some() {
+            out.push(Job::Digest);
+        }
+        out
+    }
+
+    /// Jobs that may be left from an earlier registration.
+    fn dropped_jobs(&self) -> Vec<Job> {
+        let jobs = self.jobs();
+        Job::ALL.into_iter().filter(|j| !jobs.contains(j)).collect()
+    }
+
+    fn time(&self, job: Job) -> TimeOfDay {
+        match job {
+            Job::Sync => self.daily,
+            Job::SyncDeep => self.deep_time,
+            // Only rendered when it is set.
+            Job::Digest => self.digest.unwrap_or(self.daily),
+        }
+    }
+
+    /// The weekday of a weekly job; `None` = every day.
+    fn weekday(&self, job: Job) -> Option<Weekday> {
+        (job == Job::SyncDeep).then_some(self.deep_day)
     }
 }
 
@@ -128,15 +162,19 @@ impl Default for ScheduleSpec {
 pub enum Job {
     Sync,
     SyncDeep,
+    /// Sync, then send the TODO digest (ADR-0025). Optional.
+    Digest,
 }
 
 impl Job {
-    pub const ALL: [Job; 2] = [Job::Sync, Job::SyncDeep];
+    /// Every job that can exist.
+    pub const ALL: [Job; 3] = [Job::Sync, Job::SyncDeep, Job::Digest];
 
     pub fn name(self) -> &'static str {
         match self {
             Job::Sync => "sync",
             Job::SyncDeep => "sync-deep",
+            Job::Digest => "digest",
         }
     }
 
@@ -144,6 +182,7 @@ impl Job {
         match self {
             Job::Sync => &["sync"],
             Job::SyncDeep => &["sync", "--deep"],
+            Job::Digest => &["digest", "today", "--sync", "--publish"],
         }
     }
 }
@@ -204,17 +243,12 @@ pub fn task_name(job: Job) -> String {
 /// console window flashes, and passes the trigger with `--trigger schedule`
 /// because Task Scheduler actions cannot set environment variables.
 pub fn render_task_xml(spec: &ScheduleSpec, job: Job) -> String {
-    let (time, schedule) = match job {
-        Job::Sync => (
-            spec.daily,
-            "<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>".to_string(),
-        ),
-        Job::SyncDeep => (
-            spec.deep_time,
-            format!(
-                "<ScheduleByWeek><DaysOfWeek><{0} /></DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>",
-                spec.deep_day.task_scheduler()
-            ),
+    let time = spec.time(job);
+    let schedule = match spec.weekday(job) {
+        None => "<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>".to_string(),
+        Some(day) => format!(
+            "<ScheduleByWeek><DaysOfWeek><{0} /></DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>",
+            day.task_scheduler()
         ),
     };
     let args = format!(
@@ -301,16 +335,13 @@ pub fn render_launchd_plist(spec: &ScheduleSpec, job: Job) -> String {
         .iter()
         .map(|a| format!("    <string>{}</string>\n", xml_escape(a)))
         .collect();
-    let (time, weekday) = match job {
-        Job::Sync => (spec.daily, String::new()),
-        Job::SyncDeep => (
-            spec.deep_time,
-            format!(
-                "    <key>Weekday</key>\n    <integer>{}</integer>\n",
-                spec.deep_day.number()
-            ),
-        ),
-    };
+    let time = spec.time(job);
+    let weekday = spec.weekday(job).map_or_else(String::new, |d| {
+        format!(
+            "    <key>Weekday</key>\n    <integer>{}</integer>\n",
+            d.number()
+        )
+    });
     let log = spec
         .home
         .join("logs")
@@ -358,26 +389,24 @@ pub fn render_launchd_plist(spec: &ScheduleSpec, job: Job) -> String {
 
 /// The crontab block between the markers.
 pub fn render_cron_block(spec: &ScheduleSpec) -> String {
-    let line = |t: TimeOfDay, dow: &str, job: Job| {
-        format!(
-            "{} {} * * {dow} SB_TRIGGER=schedule PATH={} {} --home {} {} >/dev/null 2>&1",
+    let mut out = format!("{CRON_BEGIN}\n");
+    for job in spec.jobs() {
+        let t = spec.time(job);
+        let dow = spec
+            .weekday(job)
+            .map_or_else(|| "*".to_string(), |d| d.number().to_string());
+        out.push_str(&format!(
+            "{} {} * * {dow} SB_TRIGGER=schedule PATH={} {} --home {} {} >/dev/null 2>&1\n",
             t.minute,
             t.hour,
             sh_quote(&spec.path),
             sh_quote(&spec.binary.display().to_string()),
             sh_quote(&spec.home.display().to_string()),
             job.args().join(" ")
-        )
-    };
-    format!(
-        "{CRON_BEGIN}\n{}\n{}\n{CRON_END}\n",
-        line(spec.daily, "*", Job::Sync),
-        line(
-            spec.deep_time,
-            &spec.deep_day.number().to_string(),
-            Job::SyncDeep
-        )
-    )
+        ));
+    }
+    out.push_str(&format!("{CRON_END}\n"));
+    out
 }
 
 /// Replace (or remove, with `block = None`) the marked block in a crontab.
@@ -438,15 +467,11 @@ pub fn render_systemd(spec: &ScheduleSpec, job: Job) -> (String, String, String,
         name = job.name(),
         path = spec.path,
     );
-    let on_calendar = match job {
-        Job::Sync => format!("*-*-* {:02}:{:02}:00", spec.daily.hour, spec.daily.minute),
-        Job::SyncDeep => format!(
-            "{} *-*-* {:02}:{:02}:00",
-            spec.deep_day.systemd(),
-            spec.deep_time.hour,
-            spec.deep_time.minute
-        ),
-    };
+    let t = spec.time(job);
+    let day = spec
+        .weekday(job)
+        .map_or_else(String::new, |d| format!("{} ", d.systemd()));
+    let on_calendar = format!("{day}*-*-* {:02}:{:02}:00", t.hour, t.minute);
     let timer = format!(
         "[Unit]\nDescription=second-brain {name} timer\n\n[Timer]\nOnCalendar={on_calendar}\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
         name = job.name()
@@ -489,7 +514,7 @@ impl Mechanism {
 /// Everything that would be written, for `--dry-run` and tests.
 pub fn render_all(spec: &ScheduleSpec, mechanism: Mechanism) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for job in Job::ALL {
+    for job in spec.jobs() {
         match mechanism {
             Mechanism::TaskScheduler => out.push((task_name(job), render_task_xml(spec, job))),
             Mechanism::Launchd => out.push((launchd_label(job), render_launchd_plist(spec, job))),
@@ -527,7 +552,7 @@ pub fn register(
 ) -> Result<()> {
     match mechanism {
         Mechanism::TaskScheduler => {
-            for job in Job::ALL {
+            for job in spec.jobs() {
                 let xml = scratch.join(format!("task-{}.xml", job.name()));
                 write(&xml, &utf16le_with_bom(&render_task_xml(spec, job)))?;
                 let res = run(
@@ -548,7 +573,7 @@ pub fn register(
         }
         Mechanism::Launchd => {
             let uid = current_uid()?;
-            for job in Job::ALL {
+            for job in spec.jobs() {
                 let p = launchd_plist_path(user_home, job);
                 write(&p, render_launchd_plist(spec, job).as_bytes())?;
                 let target = format!("gui/{uid}");
@@ -571,13 +596,13 @@ pub fn register(
         }
         Mechanism::Systemd => {
             let dir = systemd_dir(user_home);
-            for job in Job::ALL {
+            for job in spec.jobs() {
                 let (sn, s, tn, t) = render_systemd(spec, job);
                 write(&dir.join(&sn), s.as_bytes())?;
                 write(&dir.join(&tn), t.as_bytes())?;
             }
             run("systemctl", &["--user", "daemon-reload"], None)?;
-            for job in Job::ALL {
+            for job in spec.jobs() {
                 run(
                     "systemctl",
                     &[
@@ -591,20 +616,30 @@ pub fn register(
             }
         }
     }
+    // Jobs of an earlier registration that are no longer wanted. The crontab block
+    // was replaced as a whole.
+    if mechanism != Mechanism::Crontab {
+        unregister_jobs(&spec.dropped_jobs(), mechanism, user_home)?;
+    }
     Ok(())
 }
 
 /// Remove the jobs. Missing jobs are not an error.
 pub fn unregister(mechanism: Mechanism, user_home: &Path) -> Result<()> {
+    unregister_jobs(&Job::ALL, mechanism, user_home)
+}
+
+/// Remove some jobs. With crontab, the whole block goes.
+fn unregister_jobs(jobs: &[Job], mechanism: Mechanism, user_home: &Path) -> Result<()> {
     match mechanism {
         Mechanism::TaskScheduler => {
-            for job in Job::ALL {
+            for job in jobs.iter().copied() {
                 let _ = run("schtasks", &["/Delete", "/TN", &task_name(job), "/F"], None);
             }
         }
         Mechanism::Launchd => {
             let uid = current_uid()?;
-            for job in Job::ALL {
+            for job in jobs.iter().copied() {
                 let p = launchd_plist_path(user_home, job);
                 let _ = run(
                     "launchctl",
@@ -628,7 +663,7 @@ pub fn unregister(mechanism: Mechanism, user_home: &Path) -> Result<()> {
         }
         Mechanism::Systemd => {
             let dir = systemd_dir(user_home);
-            for job in Job::ALL {
+            for job in jobs.iter().copied() {
                 let base = unit_base(job);
                 let _ = run(
                     "systemctl",
@@ -656,7 +691,7 @@ pub fn check(spec: &ScheduleSpec, mechanism: Mechanism, user_home: &Path) -> Vec
     let mut problems = Vec::new();
     match mechanism {
         Mechanism::TaskScheduler => {
-            for job in Job::ALL {
+            for job in spec.jobs() {
                 match run(
                     "schtasks",
                     &["/Query", "/TN", &task_name(job), "/XML"],
@@ -672,7 +707,7 @@ pub fn check(spec: &ScheduleSpec, mechanism: Mechanism, user_home: &Path) -> Vec
             }
         }
         Mechanism::Launchd => {
-            for job in Job::ALL {
+            for job in spec.jobs() {
                 let p = launchd_plist_path(user_home, job);
                 match std::fs::read_to_string(&p) {
                     Ok(s) if s.contains(&xml_escape(&bin)) && s.contains(&xml_escape(&home)) => {}
@@ -694,7 +729,7 @@ pub fn check(spec: &ScheduleSpec, mechanism: Mechanism, user_home: &Path) -> Vec
         },
         Mechanism::Systemd => {
             let dir = systemd_dir(user_home);
-            for job in Job::ALL {
+            for job in spec.jobs() {
                 let (sn, _, _, _) = render_systemd(spec, job);
                 match std::fs::read_to_string(dir.join(&sn)) {
                     Ok(s) if s.contains(&bin) && s.contains(&home) => {}
@@ -775,6 +810,48 @@ mod tests {
         let removed = replace_cron_block(&installed, None);
         assert!(!removed.contains("second-brain"));
         assert!(removed.contains("backup"));
+    }
+
+    #[test]
+    fn the_digest_job_is_rendered_only_when_it_has_a_time() {
+        let without = spec();
+        let with = ScheduleSpec {
+            digest: TimeOfDay::parse("08:05"),
+            ..spec()
+        };
+        assert_eq!(without.dropped_jobs(), [Job::Digest]);
+        assert!(with.dropped_jobs().is_empty());
+        for m in [
+            Mechanism::TaskScheduler,
+            Mechanism::Launchd,
+            Mechanism::Crontab,
+            Mechanism::Systemd,
+        ] {
+            let all = |s: &ScheduleSpec| {
+                render_all(s, m)
+                    .into_iter()
+                    .map(|(n, c)| format!("{n}\n{c}"))
+                    .collect::<String>()
+            };
+            assert!(!all(&without).contains("digest"), "{m:?}");
+            let text = all(&with);
+            assert!(text.contains("digest"), "{m:?}");
+            // The jobs that were there before do not change.
+            for (n, c) in render_all(&without, m) {
+                if m != Mechanism::Crontab {
+                    assert!(text.contains(&c), "{n}");
+                }
+            }
+        }
+        let args = "digest today --sync --publish";
+        let x = render_task_xml(&with, Job::Digest);
+        assert!(x.contains(args) && x.contains("T08:05:00") && x.contains("ScheduleByDay"));
+        let c = render_cron_block(&with);
+        assert!(c.contains("\n5 8 * * * SB_TRIGGER=schedule ") && c.contains(args));
+        let p = render_launchd_plist(&with, Job::Digest);
+        assert!(p.contains("<string>--publish</string>") && !p.contains("Weekday"));
+        let (_, s, _, t) = render_systemd(&with, Job::Digest);
+        assert!(s.contains(args) && t.contains("OnCalendar=*-*-* 08:05:00"));
     }
 
     #[test]

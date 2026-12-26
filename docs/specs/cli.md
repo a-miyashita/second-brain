@@ -1,6 +1,6 @@
 # CLI specification
 
-Related ADRs: 0001, 0009, 0010, 0014, 0015, 0020, 0022, 0024.
+Related ADRs: 0001, 0009, 0010, 0014, 0015, 0020, 0022, 0024, 0025.
 
 The binary is `second-brain`, with alias `sb`. Examples use `sb`.
 
@@ -25,7 +25,7 @@ Phase: M = MVP, 2 = phase 2, 3 = phase 3. See [mvp-plan.md](mvp-plan.md).
 | `sb setup --yes` | M | Non-interactive: `home`, `env` (custom home), `schedule` with defaults, `skills` for agents found |
 | `sb setup home` | M | Create home directory, DB, permissions, pseudo-accounts |
 | `sb setup llm` | M | Create or edit summarizer profiles, test them |
-| `sb setup schedule [--time HH:MM] [--deep-day DAY --deep-time HH:MM] [--systemd] [--remove]` | M | Register or remove scheduled jobs |
+| `sb setup schedule [--time HH:MM] [--deep-day DAY --deep-time HH:MM] [--digest-time HH:MM \| --no-digest] [--systemd] [--remove]` | M | Register or remove scheduled jobs. A time that is not given keeps its registered value |
 | `sb setup skills --target copilot\|claude\|codex\|all [--remove]` | M | Install agent skill files |
 | `sb setup mcp --client <name> [--apply]` | 2 | Print or apply MCP client config |
 | `sb setup env` | M | Persist `SECOND_BRAIN_HOME` when a non-default home is used |
@@ -98,6 +98,9 @@ Common filters: `--account`, `--source <source_kind>`, `--since`, `--until`,
 | `sb list [filters] [--limit N]` | M | List entries, newest first |
 | `sb recent [--since D] [--until D] [--source K].. [--account A].. [--section K].. [--with-items] [--limit N]` | 2 | Entries by activity time, newest first, with their summary sections and no keyword. Default `--since 1d`. For "what happened today". `--json` schema `sb.recent/v1` ([items.md](items.md#sb-recent), ADR-0024) |
 | `sb items [--kind K].. [--status S].. [--mine \| --owner NAME \| --asked-by-me] [--since D] [--until D] [--due-by D] [--account A].. [--source K].. [--scope KEY] [--min-confidence C] [--stale \| --not-stale] [--candidates] [--limit N]` | 2 | Structured items (decisions, actions, resolved matters, open questions, accomplishments) by kind, effective status, person and period. `--mine` uses the accounts' aliases. `--candidates` adds possible resolutions of open items. `--json` schema `sb.items/v1`, with a `coverage` object ([items.md](items.md#sb-items), ADR-0024) |
+| `sb digest today [--publish] [--to SINK].. [--sync] [--force]` | 2 | Today's open TODOs of the user, grouped by due date. Prints them; `--publish` sends them to `digest.sinks`, once per day. `--json` schema `sb.digest/v1` ([digest.md](digest.md), ADR-0025) |
+| `sb digest setup slack-dm --account <id> --from <id>[,<id>..]\|all` | 2 | Turn on the Slack DM. The bot token is read from a hidden prompt or stdin. Sends nothing. Schema `sb.digest-setup/v1` |
+| `sb digest status` | 2 | The last publications. Schema `sb.digest-status/v1` |
 | `sb stats` | M | Counts by account, source, raw status and summary status/model, and summarization spend against the weekly and monthly budget (ADR-0013) |
 | `sb budget [--weeks N] [--months N] [--by-model]` | M | Summarization spend (computed by this tool) against the weekly and monthly budget: current periods, history, total and breakdown by model. See [summarization.md](summarization.md#history) (ADR-0013) |
 | `sb review [filters] [--channel ..] [--limit N] [--detail-lines N] [--full] [--all]` | M | Show generated sections next to the source text (Slack: the rendered conversation; Meet: the transcript excerpt) to check summary quality by eye. Newest first; `--all` includes entries without summaries. Also useful before and after `sb resummarize` |

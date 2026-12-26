@@ -30,7 +30,7 @@ which ones are complete.
 | 2 | Accounts | Google, Microsoft and Slack accounts (id, kind, status, identity). Enter edits the account config (a Slack workspace shows `ingest_links` and `ingest_link_hosts`, with the global `links.ingest_kinds` as the value in force until set; a Google or Microsoft account shows `folders`), `x` disables or enables. Add a Google account (id, client JSON path or `global`, features, label) or a Slack workspace (id, masked token, label) |
 | 3 | Folders | Configured Drive and SharePoint/OneDrive folders (account, label, recursive, `covered_since`, last listing). Enter counts what the next sync would enter (`sb folder check`, in the screen, nothing written), `x` removes a folder after confirmation (its entries stay). Add: pick the account if there are several, then folder URL, label, subfolders, include and exclude globs, days back. The job resolves the URL (`sb folder add`) and shows the count. Other options are in the account config |
 | 4 | Summarizer | Profiles (`llm.profiles.*`), the default marked `*`. Enter makes one the default, `x` removes it (and the default, if it was). Add: pick a preset (as `setup llm`), then name, model, base URL (local only), the API key if the preset needs one that is not stored (masked), make default, test call |
-| 5 | Schedule | Daily time, weekly deep day and time, systemd timers (Linux), the registered state; register or remove the jobs |
+| 5 | Schedule | Daily time, weekly deep day and time, digest time (empty = no digest job), systemd timers (Linux), the registered state; register or remove the jobs |
 | 6 | Agent skills | Per target: installed version against the embedded one, and whether the agent CLI is on `PATH`. Enter installs or updates, `x` removes |
 | 7 | First sync | `sync.initial_days`; estimate (`sb sync --estimate`); run `sb sync` |
 | 8 | Settings | Every setting of `sb config list`, defaults in grey (below) |
@@ -83,7 +83,11 @@ The command line is always:
 
 ```text
 <abs path to second-brain> --home <abs home> sync [--deep]
+<abs path to second-brain> --home <abs home> digest today --sync --publish
 ```
+
+The second form is the optional `digest` job ([digest.md](digest.md#scheduling), ADR-0025). It
+is named and rendered like the other two on each system.
 
 The trigger is `schedule`, detected from the env var `SB_TRIGGER=schedule` set in
 the job definition. Task Scheduler actions cannot set environment variables, so
