@@ -6,6 +6,41 @@ release is prepared; see `docs/specs/release.md`.
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-30
+
+### Added
+
+- `sb digest today` prints your open TODOs for today, grouped by due date (ADR-0025).
+  It uses the stored items: no LLM call and no network. See `manuals/en/digest.md`.
+- `sb digest today --publish` sends that list to you as a Slack direct message, once per
+  day. `--to slack_dm` without `--publish` shows what it would send, `--sync` runs a sync
+  of at most 10 minutes first, and `--force` sends again.
+- `sb digest setup slack-dm --account <id> --from <id>[,<id>..]` connects the bot of your
+  Slack app. `--from` names the accounts whose TODOs can be in the message. An existing
+  Slack app needs the new `assets/slack-app-manifest.yaml` and a reinstall, but only if
+  you want the digest in Slack.
+- `sb digest status` shows the last digests that were sent.
+- `sb setup schedule --digest-time HH:MM` adds a daily job that syncs and sends the
+  digest; `--no-digest` removes it. The Schedule section of `sb setup` has it too.
+- `--json` output of the new commands: `sb.digest/v1`, `sb.digest-setup/v1` and
+  `sb.digest-status/v1`.
+- Settings `digest.sinks`, `digest.timezone`, `digest.upcoming_days`,
+  `digest.group_limit`, `digest.undated_limit`, `digest.sync_time_limit`,
+  `digest.slack_dm.account` and `digest.slack_dm.source_accounts`.
+- `sb doctor` checks the digest settings and the last digest, and with `--online` the
+  bot token.
+
+### Changed
+
+- `sb setup schedule` keeps the registered value of each option that you do not give.
+  Before, it went back to the default.
+- `sb sync` never reads the direct message where the bot sends the digest, nor your
+  replies there.
+- The `second-brain` skill is version 6. It can answer "what should I do today?" with
+  the digest, and it does not send the digest unless you ask for it. Run
+  `sb setup skills --target all` to update it.
+- Catalog migration 0006 adds the `publications` table. It runs on the next command.
+
 ## 0.4.0 - 2026-11-13
 
 ### Added
